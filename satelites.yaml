@@ -1,5 +1,7 @@
 # Configuración del programador automático de observaciones SatNOGS
-station_id: 342
+# Número de tu estación (network.satnogs.org/stations/NÚMERO). El instalador de la
+# Raspberry Pi lo pregunta; si usas el script a mano, quita la almohadilla y ponlo aquí:
+# station_id: 1234
 
 # Ventana de planificación: desde ahora + start_delay_minutes hasta ahora + horizon_hours
 horizon_hours: 24
@@ -19,7 +21,7 @@ min_elevation: 15
 #   transmitter: UUID del transmisor, o LISTA de UUIDs en orden de preferencia (opcional)
 #   mode:        modo, o lista de modos en orden de preferencia: "GFSK", "BPSK", "AFSK", "SSTV"... (opcional)
 # SatNOGS graba UN transmisor por observación. Si no indicas nada, se elige
-# automáticamente uno activo dentro de la banda de tu antena (UHF 430-440 MHz),
+# automáticamente uno activo dentro de la banda de tu antena,
 # prefiriendo modos de datos frente a CW / voz FM.
 # Para ver los transmisores de un satélite y sus UUID:
 #   python satnogs_scheduler.py --transmisores 25544
@@ -40,5 +42,5 @@ satellites:
     name: UNNE-1B
     priority: 2
   - norad: 43017
-    name: AO-91   # solo baja en VHF: se descartará en tu estación UHF
+    name: AO-91   # solo baja en VHF: se omite si tu antena es solo UHF
     priority: 1

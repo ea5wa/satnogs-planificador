@@ -10,6 +10,7 @@ Uso:
     python satnogs_scheduler.py                 # simulación: solo muestra lo que haría
     python satnogs_scheduler.py --schedule      # programa de verdad (necesita token)
 
+Estación: --station, variable SATNOGS_STATION_ID o station_id en satelites.yaml.
 Token: variable de entorno SATNOGS_API_TOKEN (Network -> tu perfil -> API Key).
 """
 import argparse
@@ -31,8 +32,9 @@ UA = {"User-Agent": "satnogs-auto-scheduler-script/1.0"}
 # SatNOGS Network rechaza observaciones de menos de 180 s
 MIN_DURATION_S = 180
 
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
+for _out in (sys.stdout, sys.stderr):
+    if _out and hasattr(_out, "reconfigure"):
+        _out.reconfigure(encoding="utf-8")
 ts = load.timescale()
 
 
@@ -194,12 +196,17 @@ def main():
     ap.add_argument("--hours", type=float, help="sobrescribe horizon_hours")
     ap.add_argument("--transmisores", type=int, metavar="NORAD",
                     help="lista los transmisores de un satélite y termina")
+    ap.add_argument("--station", type=int, help="número de tu estación en SatNOGS Network")
     args = ap.parse_args()
 
     with open(args.config, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    station_id = cfg["station_id"]
+    station_id = args.station or os.environ.get("SATNOGS_STATION_ID") or cfg.get("station_id")
+    if not station_id:
+        sys.exit("Falta la estación: usa --station NÚMERO, la variable SATNOGS_STATION_ID "
+                 "o station_id en satelites.yaml.")
+    station_id = int(station_id)
     station = get_json(f"{NETWORK}/stations/{station_id}/")
     antennas = station["antenna"]
     print(f"Estación {station_id} '{station['name']}' - estado: {station['status']}")

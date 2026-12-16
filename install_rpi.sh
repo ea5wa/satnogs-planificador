@@ -43,6 +43,17 @@ else
   echo "    $ENVFILE ya existe, se conserva"
 fi
 
+echo "==> Estación SatNOGS"
+if grep -q '^SATNOGS_STATION_ID=' "$ENVFILE" || grep -qE '^station_id: *[0-9]+' "$DEST/satelites.yaml"; then
+  echo "    Ya está configurada, se conserva"
+else
+  STATION=""
+  while ! [[ "$STATION" =~ ^[1-9][0-9]*$ ]]; do
+    read -r -p "Número de tu estación (network.satnogs.org/stations/NÚMERO): " STATION
+  done
+  printf 'SATNOGS_STATION_ID=%s\n' "$STATION" >> "$ENVFILE"
+fi
+
 echo "==> Creando usuario de servicio"
 id satnogs-sched >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin satnogs-sched
 
@@ -81,7 +92,8 @@ systemctl enable --now satnogs-scheduler.timer
 
 echo
 echo "==> Prueba en simulación (no programa nada):"
-sudo -u satnogs-sched "$DEST/venv/bin/python" "$DEST/satnogs_scheduler.py" || true
+STATION="$(sed -n 's/^SATNOGS_STATION_ID=//p' "$ENVFILE")"
+sudo -u satnogs-sched env SATNOGS_STATION_ID="$STATION" "$DEST/venv/bin/python" "$DEST/satnogs_scheduler.py" || true
 
 cat <<EOF
 

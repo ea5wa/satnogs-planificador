@@ -2,6 +2,8 @@
 """
 SatNOGS Planificador - interfaz gráfica para Windows.
 
+La primera vez pide el número de estación y la API Key de SatNOGS Network.
+
 1. Busca un satélite en la lista (SatNOGS DB).
 2. Elige uno de sus transmisores y pulsa "Añadir al buffer" (o doble clic).
 3. Con "Calcular pases" ves qué observaciones se programarían.
@@ -17,6 +19,7 @@ import queue
 import sys
 import threading
 import traceback
+import webbrowser
 from datetime import datetime, timedelta, timezone
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -39,7 +42,7 @@ MAX_HOURS = 48
 SAFETY_MINUTES = 15   # margen para que no caduquen entre el cálculo y el envío
 
 DEFAULT_SETTINGS = {
-    "station_id": 342,
+    "station_id": None,   # se pide en el primer arranque
     "token": "",
     "horizon_hours": 48,
     "min_elevation": 15,
@@ -97,6 +100,29 @@ def api_error(r):
             return "; ".join(flat(v) for v in x if v)
         return str(x)
     return f"HTTP {r.status_code}: {flat(data)}"
+
+
+def is_configured(s):
+    return bool(s.get("station_id") and s.get("token"))
+
+
+def check_access(station_id, token):
+    """Comprueba estación y API Key con una lectura (no programa nada). Devuelve (estación, error)."""
+    try:
+        r = requests.get(f"{core.NETWORK}/stations/{station_id}/", timeout=60,
+                         headers={**core.UA, "Authorization": f"Token {token}"})
+    except requests.RequestException:
+        return None, "No se puede conectar con SatNOGS Network. Comprueba tu conexión o inténtalo más tarde."
+    if r.status_code == 401:
+        return None, "SatNOGS no reconoce esa API Key. Revisa que la hayas copiado entera."
+    if r.status_code == 404:
+        return None, f"No existe la estación {station_id} en SatNOGS Network."
+    if not r.ok:
+        return None, f"SatNOGS no ha podido responder. {api_error(r)}"
+    try:
+        return r.json(), None
+    except ValueError:
+        return None, "SatNOGS ha devuelto una respuesta inesperada. ¿Está en mantenimiento?"
 
 
 def violation_info(status=lambda t: None):
@@ -298,7 +324,11 @@ class App(tk.Tk):
         self._build_ui()
         self._refresh_buffer()
         self.after(100, self._poll_queue)
-        self.load_data()
+        if is_configured(self.settings):
+            self.load_data()
+        else:
+            self.v_status.set("Falta configurar la estación y la API Key")
+            self.after(200, self.setup_dialog)
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self):
@@ -311,7 +341,7 @@ class App(tk.Tk):
         # --- Ajustes
         top = ttk.LabelFrame(self, text="Estación y ajustes", padding=6)
         top.pack(fill="x", padx=8, pady=(8, 4))
-        self.v_station = tk.StringVar(value=str(self.settings["station_id"]))
+        self.v_station = tk.StringVar(value=str(self.settings["station_id"] or ""))
         self.v_token = tk.StringVar(value=self.settings["token"])
         self.v_hours = tk.StringVar(value=str(self.settings["horizon_hours"]))
         self.v_minel = tk.StringVar(value=str(self.settings["min_elevation"]))
@@ -478,6 +508,96 @@ class App(tk.Tk):
     def bg_status(self, text):
         self.q.put(("status", text))
 
+    # ------------------------------------------------------- primer arranque
+    def setup_dialog(self):
+        """Pide la estación y la API Key. Sin ellas no se puede usar el programa."""
+        win = tk.Toplevel(self)
+        win.title("Configuración inicial")
+        win.resizable(False, False)
+        win.transient(self)
+        f = ttk.Frame(win, padding=16)
+        f.pack()
+        ttk.Label(f, text="Configura tu estación SatNOGS", font=("Segoe UI", 12, "bold")
+                  ).grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(f, text="Solo se pide la primera vez. Después puedes cambiarlo en la ventana principal.",
+                  foreground="#555").grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 12))
+
+        v_station = tk.StringVar(value=self.v_station.get())
+        v_token = tk.StringVar(value=self.v_token.get())
+        v_show = tk.BooleanVar(value=False)
+        v_msg = tk.StringVar()
+        ttk.Label(f, text="Número de estación").grid(row=2, column=0, sticky="w", padx=(0, 10))
+        e_station = ttk.Entry(f, textvariable=v_station, width=10)
+        e_station.grid(row=2, column=1, sticky="w")
+        ttk.Label(f, text="El número que aparece en la dirección de tu estación: "
+                          "network.satnogs.org/stations/NÚMERO", foreground="#555"
+                  ).grid(row=3, column=1, sticky="w", pady=(0, 10))
+        ttk.Label(f, text="API Key").grid(row=4, column=0, sticky="w", padx=(0, 10))
+        e_token = ttk.Entry(f, textvariable=v_token, width=50, show="•")
+        e_token.grid(row=4, column=1, sticky="w")
+        ttk.Checkbutton(f, text="ver", variable=v_show,
+                        command=lambda: e_token.config(show="" if v_show.get() else "•")
+                        ).grid(row=5, column=1, sticky="w")
+        ttk.Label(f, text="La encuentras en tu perfil de SatNOGS Network. Se guarda sin cifrar en este PC,\n"
+                          "en tu carpeta de usuario, y solo se envía a SatNOGS Network.", foreground="#555"
+                  ).grid(row=6, column=1, sticky="w")
+        ttk.Label(f, textvariable=v_msg, foreground="#b00020", wraplength=480
+                  ).grid(row=7, column=0, columnspan=2, sticky="w", pady=10)
+        bts = ttk.Frame(f)
+        bts.grid(row=8, column=0, columnspan=2, sticky="ew")
+
+        def accept(*_):
+            if self.busy:
+                return
+            token = v_token.get().strip()
+            try:
+                sid = int(v_station.get())
+            except ValueError:
+                sid = 0
+            if sid <= 0:
+                v_msg.set("Escribe el número de tu estación, solo con cifras.")
+                e_station.focus()
+                return
+            if not token:
+                v_msg.set("Escribe tu API Key.")
+                e_token.focus()
+                return
+            v_msg.set("")
+            b_ok.config(state="disabled")
+
+            def done(res):
+                station, error = res
+                b_ok.config(state="normal")
+                self.v_status.set("Falta configurar la estación y la API Key")
+                if error:
+                    v_msg.set(error)
+                    return
+                if not messagebox.askyesno(APP_NAME, f"Estación {station['id']}: {station['name']}\n"
+                                                     f"Propietario: {station.get('owner') or '-'}\n"
+                                                     f"Estado: {station.get('status') or '-'}\n\n"
+                                                     "¿Es esta tu estación?", parent=win):
+                    e_station.focus()
+                    return
+                self.v_station.set(str(sid))
+                self.v_token.set(token)
+                win.destroy()
+                self.save_settings()
+
+            self.run_bg("Comprobando la estación y la API Key…", lambda: check_access(sid, token), done)
+
+        b_ok = ttk.Button(bts, text="Comprobar y continuar", style="Big.TButton", command=accept)
+        b_ok.pack(side="right")
+        ttk.Button(bts, text="Salir", command=self.destroy).pack(side="right", padx=6)
+        ttk.Button(bts, text="Abrir SatNOGS Network",
+                   command=lambda: webbrowser.open("https://network.satnogs.org/")).pack(side="left")
+        win.bind("<Return>", accept)
+        win.protocol("WM_DELETE_WINDOW", self.destroy)
+        win.update_idletasks()
+        win.geometry(f"+{self.winfo_rootx() + max(0, (self.winfo_width() - win.winfo_reqwidth()) // 2)}"
+                     f"+{self.winfo_rooty() + 120}")
+        win.grab_set()
+        (e_token if v_station.get() else e_station).focus()
+
     # --------------------------------------------------------------- ajustes
     def read_settings(self):
         try:
@@ -504,6 +624,9 @@ class App(tk.Tk):
         if self.read_settings():
             save_json(SETTINGS_FILE, self.settings)
             self.v_status.set(f"Ajustes guardados en {SETTINGS_FILE}")
+            # Estación nueva: hay que cargar su antena y sus datos
+            if not self.busy and (not self.station or self.station["id"] != self.settings["station_id"]):
+                self.load_data()
 
     # ----------------------------------------------------------------- datos
     def load_data(self):
@@ -889,8 +1012,11 @@ def run_auto():
     s["token"] = s["token"] or os.environ.get("SATNOGS_API_TOKEN", "")
     buffer = load_json(BUFFER_FILE, [])
     log("=== Ejecución automática ===")
-    if not s["token"] or not buffer:
-        log("Falta la API Key o el buffer está vacío: no se hace nada.")
+    if not is_configured(s):
+        log("Falta la estación o la API Key: abre el programa una vez para configurarlo.")
+        return 1
+    if not buffer:
+        log("El buffer está vacío: no se hace nada.")
         return 1
     try:
         plan, n_existing, n_cand, missing, skipped, _already = compute_plan(s, buffer)
