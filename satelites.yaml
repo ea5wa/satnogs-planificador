@@ -1,0 +1,44 @@
+# Configuración del programador automático de observaciones SatNOGS
+station_id: 342
+
+# Ventana de planificación: desde ahora + start_delay_minutes hasta ahora + horizon_hours
+horizon_hours: 24
+start_delay_minutes: 10
+
+# Margen libre (minutos) entre observaciones consecutivas
+gap_minutes: 1
+
+# Elevación máxima mínima por defecto (grados). Si se omite, se usa min_culmination de la estación.
+min_elevation: 15
+
+# Lista de satélites a recibir.
+#   norad:       número NORAD (obligatorio)
+#   name:        nombre (solo informativo)
+#   priority:    mayor = más importante cuando dos pases se solapan (por defecto 1)
+#   min_elevation: elevación máxima mínima para este satélite (opcional)
+#   transmitter: UUID del transmisor, o LISTA de UUIDs en orden de preferencia (opcional)
+#   mode:        modo, o lista de modos en orden de preferencia: "GFSK", "BPSK", "AFSK", "SSTV"... (opcional)
+# SatNOGS graba UN transmisor por observación. Si no indicas nada, se elige
+# automáticamente uno activo dentro de la banda de tu antena (UHF 430-440 MHz),
+# prefiriendo modos de datos frente a CW / voz FM.
+# Para ver los transmisores de un satélite y sus UUID:
+#   python satnogs_scheduler.py --transmisores 25544
+satellites:
+  - norad: 25544
+    name: ISS
+    priority: 2
+    min_elevation: 20
+    transmitter:
+      - 8qgr8X9wKAwb9BwA6uZYqX   # 437.800 SSTV (eventos SSTV)
+      - cjQ8LkcsshNpAvTEAGkU3X   # 437.825 AFSK APRS test
+      - eozSf5mKyzNxoascs8V4bV   # 437.800 FM repetidor de voz
+
+  - norad: 69935
+    name: KOSTKA
+    priority: 3
+  - norad: 101101   # ID de SatNOGS DB (temporal), no siempre coincide con el NORAD oficial
+    name: UNNE-1B
+    priority: 2
+  - norad: 43017
+    name: AO-91   # solo baja en VHF: se descartará en tu estación UHF
+    priority: 1

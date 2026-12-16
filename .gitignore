@@ -1,0 +1,15 @@
+# Datos personales (ajustes.json contiene la API Key en texto plano)
+ajustes.json
+buffer.json
+observaciones_cache.json
+registro.log
+*.env
+
+# Compilación
+dist/
+build/
+*.spec
+__pycache__/
+*.pyc
+venv/
+.venv/
